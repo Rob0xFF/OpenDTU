@@ -42,6 +42,15 @@ bool SunPositionClass::isDayPeriod() const
     return (minutesPastMidnight >= _sunriseMinutes) && (minutesPastMidnight < _sunsetMinutes);
 }
 
+uint32_t SunPositionClass::dayPeriodLength() const
+{
+    if (!_isValidInfo || _sunsetMinutes <= _sunriseMinutes) {
+        return 12 * 60 * 60;
+    }
+
+    return (_sunsetMinutes - _sunriseMinutes) * 60;
+}
+
 bool SunPositionClass::isSunsetAvailable() const
 {
     return _isSunsetAvailable;

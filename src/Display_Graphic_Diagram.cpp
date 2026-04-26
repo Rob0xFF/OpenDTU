@@ -5,6 +5,7 @@
 #include "Display_Graphic_Diagram.h"
 #include "Configuration.h"
 #include "Datastore.h"
+#include "SunPosition.h"
 #include <algorithm>
 
 DisplayGraphicDiagramClass::DisplayGraphicDiagramClass()
@@ -34,12 +35,24 @@ void DisplayGraphicDiagramClass::averageLoop()
 
 void DisplayGraphicDiagramClass::dataPointLoop()
 {
+    const bool isDayPeriod = SunPosition.isDayPeriod();
+
+    if (isDayPeriod && !_wasDayPeriod) {
+        _graphValues.fill(0);
+        _graphValuesCount = 0;
+        _iRunningAverage = 0;
+        _iRunningAverageCnt = 0;
+    }
+
+    _wasDayPeriod = isDayPeriod;
+
     if (_graphValuesCount >= std::size(_graphValues)) {
         for (uint8_t i = 0; i < std::size(_graphValues) - 1; i++) {
             _graphValues[i] = _graphValues[i + 1];
         }
         _graphValuesCount = std::size(_graphValues) - 1;
     }
+
     if (_iRunningAverageCnt != 0) {
         _graphValues[_graphValuesCount++] = _iRunningAverage / _iRunningAverageCnt;
         _iRunningAverage = 0;
@@ -49,13 +62,13 @@ void DisplayGraphicDiagramClass::dataPointLoop()
 
 uint32_t DisplayGraphicDiagramClass::getSecondsPerDot()
 {
-    return Configuration.get().Display.Diagram.Duration / _chartWidth;
+    return SunPosition.dayPeriodLength() / _chartWidth;
 }
 
 void DisplayGraphicDiagramClass::updatePeriod()
 {
-    //  Calculate seconds per datapoint
-    _dataPointTask.setInterval(Configuration.get().Display.Diagram.Duration * TASK_SECOND / MAX_DATAPOINTS);
+    // Calculate seconds per datapoint from sunrise to sunset.
+    _dataPointTask.setInterval(SunPosition.dayPeriodLength() * TASK_SECOND / MAX_DATAPOINTS);
 }
 
 void DisplayGraphicDiagramClass::redraw(uint8_t screenSaverOffsetX, uint8_t xPos, uint8_t yPos, uint8_t width, uint8_t height, bool isFullscreen)
