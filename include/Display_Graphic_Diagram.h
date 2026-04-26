@@ -28,10 +28,9 @@ private:
     U8G2* _display = nullptr;
     std::array<float, MAX_DATAPOINTS> _graphValues = {};
     uint8_t _graphValuesCount = 0;
-
     uint8_t _chartWidth = MAX_DATAPOINTS;
-    bool _wasDayPeriod = false;
-
     float _iRunningAverage = 0;
     uint16_t _iRunningAverageCnt = 0;
+    uint32_t _daySeconds = 0;
+    bool wasNight = false;
 };

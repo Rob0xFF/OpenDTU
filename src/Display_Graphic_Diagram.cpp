@@ -31,21 +31,33 @@ void DisplayGraphicDiagramClass::averageLoop()
     const float currentWatts = Datastore.getTotalAcPowerEnabled(); // get the current AC production
     _iRunningAverage += currentWatts;
     _iRunningAverageCnt++;
+
+    if (SunPosition.isDayPeriod()) {
+        if (wasNight) {
+            // neuer Tag
+            _graphValuesCount = 0;
+            _iRunningAverage = 0;
+            _iRunningAverageCnt = 0;
+            wasNight = false;
+        }
+    } else {
+        wasNight = true;
+    }
+
+    if (SunPosition.dayPeriodLength() == 0) {
+        // noch keine Uhrzeit / Sonnenposition
+        _graphValuesCount = 0;
+    } else {
+        if (SunPosition.dayPeriodLength() != _daySeconds) {
+            // neue Tageslänge
+            updatePeriod();
+            _daySeconds = SunPosition.dayPeriodLength();
+        }
+    }
 }
 
 void DisplayGraphicDiagramClass::dataPointLoop()
 {
-    const bool isDayPeriod = SunPosition.isDayPeriod();
-
-    if (isDayPeriod && !_wasDayPeriod) {
-        _graphValues.fill(0);
-        _graphValuesCount = 0;
-        _iRunningAverage = 0;
-        _iRunningAverageCnt = 0;
-    }
-
-    _wasDayPeriod = isDayPeriod;
-
     if (_graphValuesCount >= std::size(_graphValues)) {
         for (uint8_t i = 0; i < std::size(_graphValues) - 1; i++) {
             _graphValues[i] = _graphValues[i + 1];
@@ -67,8 +79,14 @@ uint32_t DisplayGraphicDiagramClass::getSecondsPerDot()
 
 void DisplayGraphicDiagramClass::updatePeriod()
 {
-    // Calculate seconds per datapoint from sunrise to sunset.
-    _dataPointTask.setInterval(SunPosition.dayPeriodLength() * TASK_SECOND / MAX_DATAPOINTS);
+    // Calculate seconds per datapoint.
+    uint32_t daySeconds = SunPosition.dayPeriodLength();
+
+    if (daySeconds == 0) {
+        daySeconds = 12 * 60 * 60;
+    }
+
+    _dataPointTask.setInterval(daySeconds * TASK_SECOND / MAX_DATAPOINTS);
 }
 
 void DisplayGraphicDiagramClass::redraw(uint8_t screenSaverOffsetX, uint8_t xPos, uint8_t yPos, uint8_t width, uint8_t height, bool isFullscreen)
@@ -78,62 +96,56 @@ void DisplayGraphicDiagramClass::redraw(uint8_t screenSaverOffsetX, uint8_t xPos
     // screenSaverOffsetX expected to be in range 0..6
     const uint8_t graphPosX = xPos + ((screenSaverOffsetX > 3) ? 1 : 0);
     const uint8_t graphPosY = yPos + ((screenSaverOffsetX > 3) ? 1 : 0);
-
     const uint8_t horizontal_line_y = graphPosY + height - 1;
     const uint8_t arrow_size = 2;
 
-    // draw diagram axis
-    _display->drawVLine(graphPosX, graphPosY, height);
-    _display->drawHLine(graphPosX, horizontal_line_y, width);
+    const float maxWatts = Datastore.getTotalDcIrradiationInstalled();
 
-    // UP-arrow
-    _display->drawLine(graphPosX, graphPosY, graphPosX + arrow_size, graphPosY + arrow_size);
-    _display->drawLine(graphPosX, graphPosY, graphPosX - arrow_size, graphPosY + arrow_size);
+    if (!isFullscreen) {
+        // draw diagram axis
+        _display->drawVLine(graphPosX, graphPosY, height);
 
-    // LEFT-arrow
-    _display->drawLine(graphPosX + width - 1, horizontal_line_y, graphPosX + width - 1 - arrow_size, horizontal_line_y - arrow_size);
-    _display->drawLine(graphPosX + width - 1, horizontal_line_y, graphPosX + width - 1 - arrow_size, horizontal_line_y + arrow_size);
+        // UP-arrow
+        _display->drawLine(graphPosX, graphPosY, graphPosX + arrow_size, graphPosY + arrow_size);
+        _display->drawLine(graphPosX, graphPosY, graphPosX - arrow_size, graphPosY + arrow_size);
 
-    // draw AC value
-    char fmtText[7];
-    const float maxWatts = *std::max_element(_graphValues.begin(), _graphValues.end());
-    if (maxWatts > 999) {
-        snprintf(fmtText, sizeof(fmtText), "%2.1fkW", maxWatts / 1000);
-    } else {
-        snprintf(fmtText, sizeof(fmtText), "%" PRIu16 "W", static_cast<uint16_t>(maxWatts));
-    }
+        // LEFT-arrow
+        _display->drawLine(graphPosX + width - 1, horizontal_line_y, graphPosX + width - 1 - arrow_size, horizontal_line_y - arrow_size);
+        _display->drawLine(graphPosX + width - 1, horizontal_line_y, graphPosX + width - 1 - arrow_size, horizontal_line_y + arrow_size);
 
-    if (isFullscreen) {
-        _display->setFont(u8g2_font_5x8_tr);
-        _display->setFontDirection(3);
-        _display->drawStr(graphPosX - arrow_size, graphPosY + _display->getStrWidth(fmtText), fmtText);
-        _display->setFontDirection(0);
-    } else {
-        // 4 pixels per char
+        // draw AC value
+        char fmtText[10];
+        if (maxWatts > 999) {
+            snprintf(fmtText, sizeof(fmtText), "%.1fkW", maxWatts / 1000);
+        } else {
+            snprintf(fmtText, sizeof(fmtText), "%" PRIu16 "W", static_cast<uint16_t>(maxWatts));
+        }
+
         _display->setFont(u8g2_font_tom_thumb_4x6_mr);
         _display->drawStr(graphPosX - arrow_size - _display->getStrWidth(fmtText), graphPosY + 5, fmtText);
+    } else {
+        float wattsToday = Datastore.getTotalAcYieldDayEnabled();
+
+        char text[10];
+        if (wattsToday > 999) {
+            snprintf(text, sizeof(text), "%.0fkWh", wattsToday / 1000);
+        } else {
+            snprintf(text, sizeof(text), "%.0fWh", wattsToday);
+        }
+
+        _display->setFont(u8g2_font_unifont_t_0_76);
+        _display->drawUTF8(0, 16, text);
     }
 
     // draw chart
     const float scaleFactorY = maxWatts / static_cast<float>(height);
     const float scaleFactorX = static_cast<float>(MAX_DATAPOINTS) / static_cast<float>(_chartWidth);
 
-    if (maxWatts > 0 && isFullscreen) {
-        // draw y axis ticks
-        const uint16_t yAxisWattPerTick = maxWatts <= 100 ? 10 : maxWatts <= 1000 ? 100
-            : maxWatts < 5000                                                     ? 500
-                                                                                  : 1000;
-        const uint8_t yAxisTickSizePixel = height / (maxWatts / yAxisWattPerTick);
-
-        for (int16_t tickYPos = graphPosY + height; tickYPos > graphPosY - arrow_size; tickYPos -= yAxisTickSizePixel) {
-            _display->drawPixel(graphPosX - 1, tickYPos);
-        }
-    }
-
     uint8_t xAxisTicks = 1;
-    for (uint8_t i = 1; i < _graphValuesCount; i++) {
+
+    for (uint8_t i = 0; i < _graphValuesCount; i++) {
         // draw one tick per hour to the x-axis
-        if (i * getSecondsPerDot() > (3600u * xAxisTicks)) {
+        if (!isFullscreen && i * getSecondsPerDot() > (3600u * xAxisTicks)) {
             _display->drawPixel((graphPosX + 1 + i) * scaleFactorX, graphPosY + height);
             xAxisTicks++;
         }
@@ -143,7 +155,9 @@ void DisplayGraphicDiagramClass::redraw(uint8_t screenSaverOffsetX, uint8_t xPos
         }
 
         _display->drawLine(
-            graphPosX + (i - 1) / scaleFactorX, horizontal_line_y - std::max<int16_t>(0, _graphValues[i - 1] / scaleFactorY - 0.5),
-            graphPosX + i / scaleFactorX, horizontal_line_y - std::max<int16_t>(0, _graphValues[i] / scaleFactorY - 0.5));
+            graphPosX + i / scaleFactorX,
+            horizontal_line_y - std::max(0.0f, _graphValues[i] / scaleFactorY),
+            graphPosX + i / scaleFactorX,
+            horizontal_line_y);
     }
 }
